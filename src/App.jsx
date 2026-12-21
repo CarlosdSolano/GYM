@@ -1,6 +1,5 @@
 import { useState } from "react";
 
-const PAGOS_DE_PRUEBA = true; // poner en false antes de publicar
 const DIA = 864e5;
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { alert("No se pudo guardar: almacenamiento lleno."); return false; } };
@@ -8,6 +7,16 @@ async function hash(t) {
   const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t));
   return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 }
+
+// Cuenta con acceso ilimitado (solo se guarda el hash de la clave)
+const ADMIN = { u: "admin@repo90.app", h: "9dfbe93a6659bb58f0312c27765a9b23c51b73b4294b98f0f2c1a83ea14ae0c6" };
+// Duraciones al estilo de las cadenas de gimnasios en Colombia; precios en COP editables
+const MEMBRESIAS = [
+  { id: "mensual", nombre: "Mensual sin permanencia", precio: 14900, dias: 30 },
+  { id: "trimestral", nombre: "Trimestral", precio: 38900, dias: 90 },
+  { id: "semestral", nombre: "Semestral", precio: 69900, dias: 180 },
+  { id: "anual", nombre: "Anual", precio: 119900, dias: 365 },
+];
 
 const PLANES = { inicio: ["Inicio", 3], fuerza: ["Progreso", 4], recomp: ["Recomposición 90", 5] };
 const LUGARES = { completo: "Gimnasio completo", basico: "Gimnasio pequeño", casa: "Casa con mancuernas", cuerpo: "Sin equipo / parque" };
@@ -75,23 +84,30 @@ const SUPLEMENTOS = [
 const Campo = ({ label, children }) => <label>{label}{children}</label>;
 const Sel = ({ o, ...r }) => <select {...r}>{Object.entries(o).map(([k, v]) => <option key={k} value={k}>{Array.isArray(v) ? `${v[0]} (${v[1]} días)` : v}</option>)}</select>;
 
-function Login({ onIn }) {
+function Login({ onIn, onVolver }) {
   const [f, set] = useState({ u: "", c: "" });
   const entrar = async (e) => {
     e.preventDefault();
     const u = f.u.trim().toLowerCase(), h = await hash(u + ":" + f.c);
     const cuenta = load("cuenta:" + u);
-    if (cuenta && cuenta.h !== h) return alert("Contraseña incorrecta");
-    if (!cuenta) save("cuenta:" + u, { h, alta: Date.now(), registros: [] });
+    const esperado = u === ADMIN.u ? ADMIN.h : cuenta?.h;
+    if (esperado && esperado !== h) return alert("Contraseña incorrecta");
+    if (!cuenta) {
+      // La cuenta nueva hereda lo que se hizo como invitado
+      const inv = load("cuenta:invitado");
+      if (!save("cuenta:" + u, { registros: [], ...inv, h, alta: load("inicio", Date.now()) })) return;
+      localStorage.removeItem("cuenta:invitado");
+    }
     onIn(u);
   };
   return (
     <form onSubmit={entrar}>
       <h1>Recomposición 90</h1>
-      <p>Entra o crea tu cuenta. 7 días gratis, luego US$2 al mes.</p>
+      <p>Entra o crea tu cuenta para seguir con tu rutina.</p>
       <Campo label="Correo"><input type="email" required value={f.u} onChange={(e) => set({ ...f, u: e.target.value })} /></Campo>
       <Campo label="Contraseña"><input type="password" required minLength="8" value={f.c} onChange={(e) => set({ ...f, c: e.target.value })} /></Campo>
       <button>Continuar</button>
+      {onVolver && <button type="button" onClick={onVolver}>Volver</button>}
     </form>
   );
 }
@@ -150,23 +166,38 @@ function Progreso({ regs, onAdd }) {
   );
 }
 
+const inicio = () => {
+  let t = load("inicio");
+  if (!t) { t = Date.now(); save("inicio", t); }
+  return t;
+};
+const leerCuenta = (u) => load("cuenta:" + u) ?? { alta: inicio(), registros: [] };
+
 export default function App() {
-  const [user, setUser] = useState(() => load("sesion"));
-  const [cta, setCta] = useState(() => (user ? load("cuenta:" + user) : null));
+  const [user, setUser] = useState(() => load("sesion") ?? "invitado");
+  const [cta, setCta] = useState(() => leerCuenta(user));
   const [tab, setTab] = useState("Rutina");
-  const entrar = (u) => { save("sesion", u); setUser(u); setCta(load("cuenta:" + u)); };
-  const salir = () => { localStorage.removeItem("sesion"); setUser(null); setCta(null); };
+  const [registro, setRegistro] = useState(false);
+  const entrar = (u) => { save("sesion", u); setUser(u); setCta(leerCuenta(u)); setRegistro(false); };
+  const salir = () => { localStorage.removeItem("sesion"); setUser("invitado"); setCta(leerCuenta("invitado")); setTab("Rutina"); };
   const guardar = (cambio) => { const n = { ...cta, ...cambio }; if (!save("cuenta:" + user, n)) return false; setCta(n); return true; };
 
-  if (!cta) return <main><Login onIn={entrar} /></main>;
+  const invitado = user === "invitado", ilimitado = user === ADMIN.u;
   const resta = Math.ceil((cta.alta + 7 * DIA - Date.now()) / DIA);
-  if (resta <= 0 && !(cta.pagoHasta > Date.now())) return (
+  const vencido = !ilimitado && resta <= 0 && !(cta.pagoHasta > Date.now());
+
+  if (registro || (invitado && vencido)) return <main><Login onIn={entrar} onVolver={vencido ? null : () => setRegistro(false)} /></main>;
+  if (vencido) return (
     <main>
-      <h2>Terminó tu semana gratis</h2>
-      <p>Sigue con tu rutina, registros y alimentación por US$2 al mes.</p>
-      {PAGOS_DE_PRUEBA
-        ? <button onClick={() => guardar({ pagoHasta: Date.now() + 30 * DIA })}>Simular pago (prueba)</button>
-        : <p>Los pagos aún no están disponibles.</p>}
+      <h2>Elige tu plan</h2>
+      <p>Terminó tu semana gratis. Todos los planes incluyen rutinas, progreso y alimentación.</p>
+      {MEMBRESIAS.map((m) => (
+        <article key={m.id}>
+          <b>{m.nombre}</b>
+          <p>${m.precio.toLocaleString("es-CO")} COP · {m.dias} días</p>
+          <button onClick={() => guardar({ membresia: m.id, pagoHasta: Date.now() + m.dias * DIA })}>Elegir</button>
+        </article>
+      ))}
       <button onClick={salir}>Salir</button>
     </main>
   );
@@ -175,7 +206,8 @@ export default function App() {
   const p = cta.perfil, n = nutricion(p);
   return (
     <main>
-      {resta > 0 && <small>Prueba gratis: {resta} día(s)</small>}
+      {!ilimitado && resta > 0 && <small>Prueba gratis: {resta} día(s)</small>}
+      {ilimitado && <small>Acceso ilimitado</small>}
       {tab === "Rutina" && <>
         <h2>{PLANES[p.plan][0]} · {METAS[p.meta]}</h2>
         {(p.disc !== "no" || +p.edad < 18 || +p.edad >= 60) && <p className="aviso">Antes de empezar, consulta con un médico o fisioterapeuta. Esta rutina es una guía general y se debe ajustar a tu caso.</p>}
@@ -193,7 +225,7 @@ export default function App() {
           <p className="aviso">Busca registro INVIMA y consulta antes si tienes enfermedad renal o hepática o tomas medicamentos.</p>
         </>}
       </>}
-      {tab === "Perfil" && <><Datos inicial={p} onOk={(perfil) => { guardar({ perfil }); setTab("Rutina"); }} /><button onClick={salir}>Cerrar sesión</button></>}
+      {tab === "Perfil" && <><Datos inicial={p} onOk={(perfil) => { guardar({ perfil }); setTab("Rutina"); }} />{invitado ? <button onClick={() => setRegistro(true)}>Crear cuenta o entrar</button> : <button onClick={salir}>Cerrar sesión</button>}</>}
       <nav>{["Rutina", "Progreso", "Comida", "Perfil"].map((t) => <button key={t} aria-current={t === tab} onClick={() => setTab(t)}>{t}</button>)}</nav>
     </main>
   );
