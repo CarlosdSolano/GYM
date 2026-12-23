@@ -1,8 +1,8 @@
 {
-  "name": "recomposicion-90",
-  "version": "1.0.0",
+  "name": "repo90",
+  "version": "2.0.0",
   "private": true,
-  "description": "Recomposición 90 - aplicación multiplataforma de entrenamiento y nutrición",
+  "description": "Repo90 - aplicación de entrenamiento, nutrición y seguimiento.",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -13,7 +13,9 @@
     "ios": "npm run build && npx cap add ios && npx cap sync ios && npx cap open ios",
     "ios:sync": "npm run build && npx cap sync ios",
     "cap:add:ios": "npx cap add ios",
-    "cap:add:android": "npx cap add android"
+    "cap:add:android": "npx cap add android",
+    "android:prepare": "npm run build && npx cap sync android && python3 scripts/brand-android.py",
+    "android:debug": "npm run android:prepare && cd android && ./gradlew assembleDebug"
   },
   "dependencies": {
     "@capacitor/android": "^7.4.3",

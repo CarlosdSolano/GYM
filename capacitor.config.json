@@ -1,6 +1,6 @@
 {
   "appId": "com.recomposicion90.app",
-  "appName": "Recomposición 90",
+  "appName": "Repo90",
   "webDir": "dist",
   "bundledWebRuntime": false,
   "android": {
