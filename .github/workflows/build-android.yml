@@ -1,75 +1,51 @@
-name: Build Android APK and AAB
+name: Build Repo90 Android APK
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
-  pull_request:
-    branches: [main]
-  workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: android-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  build-android:
-    name: Build APK + AAB
+  android:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
-
-      - name: Setup Java 21
-        uses: actions/setup-java@v5
+          cache: npm
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
-
+          cache: gradle
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK packages
+        run: yes | sdkmanager --licenses >/dev/null || true
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
-
+        run: npm ci --no-audit --no-fund
       - name: Build web app
         run: npm run build
-
-      - name: Create Android platform if missing
+      - name: Generate Android project if absent
         run: |
-          if [ ! -d "android" ]; then
-            npx cap add android
-          fi
-
-      - name: Sync Capacitor Android
-        run: npx cap sync android
-
-      - name: Make Gradle executable
-        run: chmod +x android/gradlew
-
-      - name: Build debug APK
-        working-directory: android
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
-
-      - name: Build release AAB
-        working-directory: android
-        run: ./gradlew bundleRelease --no-daemon --stacktrace
-
-      - name: Rename artifacts
+          if [ ! -d android ]; then npx cap add android; fi
+      - name: Sync Capacitor and apply Repo90 branding
         run: |
-          mkdir -p artifacts
-          cp android/app/build/outputs/apk/debug/app-debug.apk artifacts/recomposicion-90-debug.apk
-          cp android/app/build/outputs/bundle/release/app-release.aab artifacts/recomposicion-90-release-unsigned.aab
-
-      - name: Upload APK and AAB
-        uses: actions/upload-artifact@v6
+          npx cap sync android
+          python3 -m pip install --user pillow
+          python3 scripts/brand-android.py
+      - name: Build installable debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+      - name: Publish APK
+        uses: actions/upload-artifact@v4
         with:
-          name: recomposicion-90-android
-          path: artifacts/
+          name: Repo90-Android-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
