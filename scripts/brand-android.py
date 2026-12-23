@@ -73,5 +73,16 @@ label = "REPO90"
 box = draw.textbbox((0, 0), label, font=font)
 draw.text(((1080 - (box[2] - box[0])) // 2, 1240), label, fill="#C6FF00", font=font)
 splash_rgba.convert("RGB").save(splash_dir / "repo90_splash.png", quality=95)
+# Capacitor Android launch theme resolves @drawable/splash; replace the default splash resource.
+splash_rgba.convert("RGB").save(splash_dir / "splash.png", quality=95)
+land_dir = RES / "drawable-land-nodpi"
+land_dir.mkdir(parents=True, exist_ok=True)
+land = Image.new("RGB", (1920, 1080), BG).convert("RGBA")
+land_mark = ImageOps.contain(logo, (500, 500), Image.Resampling.LANCZOS)
+land.alpha_composite(land_mark, ((1920-land_mark.width)//2, (1080-land_mark.height)//2-35))
+land_draw = ImageDraw.Draw(land)
+land_box = land_draw.textbbox((0, 0), label, font=font)
+land_draw.text(((1920-(land_box[2]-land_box[0]))//2, 820), label, fill="#C6FF00", font=font)
+land.convert("RGB").save(land_dir / "splash.png", quality=95)
 
-print("Repo90 Android branding applied: launcher icons, adaptive icons and splash artwork.")
+print("Repo90 Android branding applied: launcher icons, adaptive icons and launch splash.")
