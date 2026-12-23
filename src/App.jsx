@@ -1,232 +1,42 @@
-import { useState } from "react";
-
-const DIA = 864e5;
-const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
-const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { alert("No se pudo guardar: almacenamiento lleno."); return false; } };
-async function hash(t) {
-  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t));
-  return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
-}
-
-// Cuenta con acceso ilimitado (solo se guarda el hash de la clave)
-const ADMIN = { u: "admin@repo90.app", h: "9dfbe93a6659bb58f0312c27765a9b23c51b73b4294b98f0f2c1a83ea14ae0c6" };
-// Duraciones al estilo de las cadenas de gimnasios en Colombia; precios en COP editables
-const MEMBRESIAS = [
-  { id: "mensual", nombre: "Mensual sin permanencia", precio: 14900, dias: 30 },
-  { id: "trimestral", nombre: "Trimestral", precio: 38900, dias: 90 },
-  { id: "semestral", nombre: "Semestral", precio: 69900, dias: 180 },
-  { id: "anual", nombre: "Anual", precio: 119900, dias: 365 },
+import {useEffect,useMemo,useState} from "react";
+const DAY=86400000, read=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}}, write=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch{alert("No hay espacio para guardar los datos.");return false}};
+const ADMIN="admin@repo90.app", ADMIN_HASH="9dfbe93a6659bb58f0312c27765a9b23c51b73b4294b98f0f2c1a83ea14ae0c6";
+async function digest(s){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")}
+const plans=[["mensual","Mensual","$14.900","30 días"],["trimestral","Trimestral","$38.900","90 días"],["semestral","Semestral","$69.900","180 días"],["anual","Anual","$119.900","365 días"]];
+const goals={recomp:"Recomposición",fat:"Perder grasa",muscle:"Ganar músculo",health:"Salud y condición"};
+const places={gym:"Gimnasio completo",home:"Casa con equipo",body:"Casa / peso corporal",park:"Parque"};
+const levels={beginner:"Principiante",intermediate:"Intermedio",advanced:"Avanzado"};
+const exercises=[
+["push","Flexiones","Pecho","Peso corporal","3","8–12","60–90 s","Empuje horizontal para pecho, tríceps y hombro anterior.",["Manos algo más abiertas que los hombros.","Mantén abdomen y glúteos firmes.","Baja el pecho con control y empuja el suelo."],"Eleva las manos sobre una superficie si necesitas facilitar el movimiento.","Dejar caer la cadera o abrir demasiado los codos."],
+["press","Press de pecho en el suelo","Pecho","Mancuernas o mochila","3","10–12","75 s","Empuje de pecho con recorrido controlado.",["Acuéstate con rodillas flexionadas.","Sujeta la carga junto al pecho.","Empuja arriba y baja lentamente."],"Usa una carga que puedas controlar.","Arquear la espalda o rebotar los brazos."],
+["bench","Press de banca","Pecho","Banco y barra","4","8–10","90–120 s","Ejercicio compuesto para fuerza de pecho.",["Apoya cabeza, espalda y glúteos.","Retrae suavemente las escápulas.","Baja hacia el pecho y empuja."],"Usa seguros o un compañero si cargas pesado.","Rebotar la barra o despegar los glúteos."],
+["row","Remo con mochila","Espalda","Mochila con carga","3","10–15","75 s","Tracción horizontal para espalda media y dorsales.",["Inclina el torso desde la cadera.","Deja los brazos extendidos.","Lleva la carga hacia el abdomen."],"Aumenta el peso de la mochila gradualmente.","Redondear la zona lumbar o impulsarse."],
+["pull","Jalón al pecho","Espalda","Polea","3","10–12","75 s","Tracción vertical para dorsales.",["Ajusta el apoyo de muslos.","Lleva los codos hacia abajo.","Regresa lentamente."],"Piensa en mover los codos.","Balancear el torso o tirar detrás de la nuca."],
+["squat","Sentadilla","Piernas","Peso corporal o mochila","3","10–15","75 s","Patrón fundamental para cuádriceps y glúteos.",["Pies al ancho de hombros.","Lleva cadera atrás y flexiona rodillas.","Empuja el suelo para subir."],"Sujeta una mochila al pecho al progresar.","Despegar talones o juntar las rodillas."],
+["lunge","Zancada alterna","Piernas","Peso corporal","3","8–10 por lado","75 s","Trabajo unilateral y equilibrio.",["Da un paso al frente.","Flexiona ambas rodillas con control.","Empuja y vuelve al inicio."],"Usa una pared como apoyo si lo necesitas.","Perder equilibrio o colapsar la rodilla."],
+["bridge","Puente de glúteos","Glúteos","Peso corporal","3","12–15","60 s","Extensión de cadera para glúteos.",["Acuéstate con rodillas flexionadas.","Aprieta glúteos y eleva cadera.","Baja lentamente."],"Evita arquear la zona lumbar.","Empujar con la espalda."],
+["rdl","Peso muerto rumano con mochila","Glúteos","Mochila","3","10–12","90 s","Bisagra de cadera para isquiotibiales y glúteos.",["Sujeta la mochila delante de los muslos.","Lleva cadera atrás con rodillas suaves.","Vuelve apretando glúteos."],"Mantén la carga cerca de las piernas.","Redondear la espalda."],
+["shoulder","Press de hombros","Hombros","Mancuernas o mochila","3","8–12","75 s","Empuje vertical para deltoides y tríceps.",["Carga a la altura de los hombros.","Activa abdomen.","Empuja arriba y baja controlado."],"Puedes hacerlo sentado.","Arquear la espalda."],
+["lateral","Elevaciones laterales","Hombros","Botellas o mancuernas","3","12–15","60 s","Aislamiento del deltoides lateral.",["Sujeta cargas ligeras a los lados.","Eleva brazos lateralmente.","Baja sin balancear el cuerpo."],"Prioriza el control.","Impulsarte con el tronco."],
+["curl","Curl de bíceps","Brazos","Mochila o mancuernas","3","10–15","60 s","Flexión de codo para bíceps.",["Codos cerca del torso.","Flexiona sin mover hombros.","Desciende lentamente."],"Alterna brazos.","Balancear el cuerpo."],
+["tri","Extensión de tríceps","Brazos","Mochila o banda","3","10–15","60 s","Trabajo directo de tríceps.",["Sujeta la carga sobre la cabeza.","Flexiona los codos.","Extiende sin bloquear bruscamente."],"Usa carga ligera.","Abrir codos o arquear espalda."],
+["plank","Plancha frontal","Core","Peso corporal","3","20–40 s","45 s","Estabilidad del tronco.",["Apoya antebrazos y puntas de pies.","Alinea cabeza, tronco y cadera.","Contrae abdomen y respira."],"Apoya rodillas si es necesario.","Dejar caer la cadera."],
+["deadbug","Dead bug","Core","Peso corporal","3","8–10 por lado","45 s","Control abdominal y coordinación.",["Boca arriba, brazos arriba y rodillas a 90°.","Extiende brazo y pierna contrarios.","Regresa y alterna."],"Reduce recorrido si arqueas la espalda.","Mover rápido o perder control lumbar."],
+["walk","Caminata rápida","Cardio","Exterior o caminadora","1","20–30 min","—","Acondicionamiento cardiovascular de bajo impacto.",["Empieza suave.","Aumenta hasta un ritmo activo sostenible.","Baja el ritmo para recuperar."],"Ajusta a tu condición.","Empezar demasiado rápido."]
 ];
-
-const PLANES = { inicio: ["Inicio", 3], fuerza: ["Progreso", 4], recomp: ["Recomposición 90", 5] };
-const LUGARES = { completo: "Gimnasio completo", basico: "Gimnasio pequeño", casa: "Casa con mancuernas", cuerpo: "Sin equipo / parque" };
-const DISC = { no: "Ninguna", piernas: "Movilidad reducida en piernas / silla de ruedas", brazos: "Limitación en brazos", visual: "Visual", otra: "Otra" };
-const METAS = { grasa: "Perder grasa", musculo: "Ganar músculo", recomp: "Recomposición", salud: "Salud general" };
-
-// Orden en cada lista: completo, básico, casa, sin equipo
-const EJ = {
-  Pecho: ["Press de banca", "Press con mancuernas", "Press en el piso", "Flexiones"],
-  Espalda: ["Jalón al pecho", "Remo con mancuerna", "Remo con mancuerna", "Remo invertido"],
-  Hombro: ["Press en máquina", "Press militar", "Press militar", "Flexiones en pica"],
-  Pierna: ["Prensa", "Sentadilla goblet", "Sentadilla goblet", "Sentadilla"],
-  Cadera: ["Hip thrust", "Peso muerto rumano", "Peso muerto rumano", "Puente de glúteo"],
-  Brazos: ["Curl y extensión en polea", "Curl y extensión", "Curl y extensión", "Fondos en banco"],
-  Core: ["Crunch en polea", "Plancha", "Plancha", "Plancha"],
-};
-const SENTADO = { Pecho: "Press de pecho sentado (máquina o banda)", Espalda: "Remo sentado (máquina o banda)", Hombro: "Elevaciones sentado", Brazos: "Curl y extensión sentado", Core: "Anti-rotación con banda sentado" };
-const PIERNAS_SOLO = { Pierna: "Sentadilla a una silla", Cadera: "Puente de glúteo", Core: "Bicicleta abdominal (piernas)" };
-const DIAS = {
-  3: [["Lunes", "Miércoles", "Viernes"], [["Pierna", "Pecho", "Espalda", "Core"], ["Cadera", "Hombro", "Espalda", "Brazos"], ["Pierna", "Pecho", "Cadera", "Core"]]],
-  4: [["Lunes", "Martes", "Jueves", "Viernes"], [["Pecho", "Espalda", "Hombro", "Brazos"], ["Pierna", "Cadera", "Core"], ["Espalda", "Pecho", "Hombro", "Brazos"], ["Cadera", "Pierna", "Core"]]],
-  5: [["Lunes", "Martes", "Miércoles", "Viernes", "Sábado"], [["Pecho", "Hombro", "Brazos"], ["Pierna", "Cadera", "Core"], ["Espalda", "Brazos", "Core"], ["Pecho", "Espalda", "Hombro"], ["Pierna", "Cadera", "Core"]]],
-};
-
-function rutina(p) {
-  const i = Object.keys(LUGARES).indexOf(p.lugar);
-  const [nombres, grupos] = DIAS[PLANES[p.plan][1]];
-  const suave = +p.edad >= 60 || +p.edad < 18 || p.disc !== "no";
-  const series = suave ? "2–3 × 10–15" : p.meta === "musculo" ? "4 × 8–12" : "3 × 10–15";
-  const cardio = p.meta === "grasa" ? "25 min de cardio suave" : p.meta === "musculo" ? "10 min de cardio" : "15–20 min de cardio";
-  return nombres.map((dia, d) => {
-    const ej = grupos[d].map((g) => {
-      if (p.disc === "piernas") return SENTADO[g];
-      if (p.disc === "brazos") return PIERNAS_SOLO[g];
-      return EJ[g][i];
-    }).filter(Boolean);
-    if (!ej.length) ej.push(p.disc === "piernas" ? SENTADO.Espalda : PIERNAS_SOLO.Pierna, p.disc === "piernas" ? SENTADO.Core : PIERNAS_SOLO.Core);
-    return { dia, ej: [...new Set(ej)], series, cardio };
-  });
-}
-
-function nutricion(p) {
-  const kg = +p.peso, cm = +p.altura, a = +p.edad;
-  const imc = kg / (cm / 100) ** 2;
-  const basal = 10 * kg + 6.25 * cm - 5 * a + (p.sexo === "h" ? 5 : -161);
-  let kcal = basal * (PLANES[p.plan][1] >= 5 ? 1.55 : 1.4);
-  if (a >= 18 && imc >= 18.5) kcal += p.meta === "grasa" ? -400 : p.meta === "musculo" ? 250 : p.meta === "recomp" ? -150 : 0;
-  const prot = Math.min(kg, 25 * (cm / 100) ** 2) * (a < 18 ? 1.2 : 1.6);
-  return { kcal: Math.round(kcal / 50) * 50, prot: Math.round(prot / 5) * 5, imc: imc.toFixed(1) };
-}
-
-const COMIDAS = [
-  ["Desayuno", "Huevos + avena o arepa + fruta"],
-  ["Almuerzo", "Pollo, res magra o lentejas + arroz o papa + verduras"],
-  ["Merienda", "Leche o yogur + banano + maní"],
-  ["Cena", "Atún, huevo o fríjoles + carbohidrato + ensalada"],
-];
-const SUPLEMENTOS = [
-  ["1. Creatina monohidrato", "3–5 g al día. Mucha evidencia en fuerza y músculo y bajo costo por porción."],
-  ["2. Proteína de suero o vegetal", "Solo si no llegas a tu proteína con comida. Compara el precio por cada 25 g de proteína."],
-  ["3. Cafeína", "Opcional antes de entrenar. Evítala si tienes problemas cardíacos, ansiedad, insomnio o embarazo."],
-  ["Vitamina D, hierro, B12", "Solo si un examen o un profesional lo indica."],
-];
-
-const Campo = ({ label, children }) => <label>{label}{children}</label>;
-const Sel = ({ o, ...r }) => <select {...r}>{Object.entries(o).map(([k, v]) => <option key={k} value={k}>{Array.isArray(v) ? `${v[0]} (${v[1]} días)` : v}</option>)}</select>;
-
-function Login({ onIn, onVolver }) {
-  const [f, set] = useState({ u: "", c: "" });
-  const entrar = async (e) => {
-    e.preventDefault();
-    const u = f.u.trim().toLowerCase(), h = await hash(u + ":" + f.c);
-    const cuenta = load("cuenta:" + u);
-    const esperado = u === ADMIN.u ? ADMIN.h : cuenta?.h;
-    if (esperado && esperado !== h) return alert("Contraseña incorrecta");
-    if (!cuenta) {
-      // La cuenta nueva hereda lo que se hizo como invitado
-      const inv = load("cuenta:invitado");
-      if (!save("cuenta:" + u, { registros: [], ...inv, h, alta: load("inicio", Date.now()) })) return;
-      localStorage.removeItem("cuenta:invitado");
-    }
-    onIn(u);
-  };
-  return (
-    <form onSubmit={entrar}>
-      <h1>Recomposición 90</h1>
-      <p>Entra o crea tu cuenta para seguir con tu rutina.</p>
-      <Campo label="Correo"><input type="email" required value={f.u} onChange={(e) => set({ ...f, u: e.target.value })} /></Campo>
-      <Campo label="Contraseña"><input type="password" required minLength="8" value={f.c} onChange={(e) => set({ ...f, c: e.target.value })} /></Campo>
-      <button>Continuar</button>
-      {onVolver && <button type="button" onClick={onVolver}>Volver</button>}
-    </form>
-  );
-}
-
-function Datos({ inicial, onOk }) {
-  const [p, set] = useState(inicial ?? { plan: "inicio", edad: "", sexo: "h", peso: "", altura: "", lugar: "completo", disc: "no", meta: "recomp" });
-  const c = (k) => ({ value: p[k], onChange: (e) => set({ ...p, [k]: e.target.value }) });
-  const num = (k, min, max) => <input type="number" step="any" required min={min} max={max} {...c(k)} />;
-  return (
-    <form onSubmit={(e) => { e.preventDefault(); onOk(p); }}>
-      <h2>Tu plan</h2>
-      <Campo label="Plan"><Sel o={PLANES} {...c("plan")} /></Campo>
-      <Campo label="Edad">{num("edad", 14, 90)}</Campo>
-      <Campo label="Sexo (para calcular calorías)"><Sel o={{ h: "Hombre", m: "Mujer" }} {...c("sexo")} /></Campo>
-      <Campo label="Peso (kg)">{num("peso", 30, 250)}</Campo>
-      <Campo label="Altura (cm)">{num("altura", 120, 230)}</Campo>
-      <Campo label="Dónde entrenas"><Sel o={LUGARES} {...c("lugar")} /></Campo>
-      <Campo label="Discapacidad"><Sel o={DISC} {...c("disc")} /></Campo>
-      <Campo label="Objetivo"><Sel o={METAS} {...c("meta")} /></Campo>
-      <button>Crear mi rutina</button>
-    </form>
-  );
-}
-
-function achicar(file, ok) {
-  const img = new Image();
-  img.onload = () => {
-    const k = Math.min(1, 600 / Math.max(img.width, img.height));
-    const cv = Object.assign(document.createElement("canvas"), { width: img.width * k, height: img.height * k });
-    cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
-    URL.revokeObjectURL(img.src);
-    ok(cv.toDataURL("image/jpeg", 0.7));
-  };
-  img.src = URL.createObjectURL(file);
-}
-
-function Progreso({ regs, onAdd }) {
-  const [r, set] = useState({});
-  const medidas = { peso: "Peso (kg)", cintura: "Cintura (cm)", cadera: "Cadera (cm)", pecho: "Pecho (cm)", brazo: "Brazo (cm)", muslo: "Muslo (cm)" };
-  return (
-    <>
-      <form onSubmit={(e) => { e.preventDefault(); if (onAdd({ ...r, fecha: new Date().toLocaleDateString("es-CO") })) { set({}); e.target.reset(); } }}>
-        <h2>Registro semanal</h2>
-        {Object.entries(medidas).map(([k, v]) => <Campo key={k} label={v}><input type="number" step="any" min="1" required={k === "peso"} value={r[k] ?? ""} onChange={(e) => set({ ...r, [k]: e.target.value })} /></Campo>)}
-        <Campo label="Foto (opcional)"><input type="file" accept="image/*" onChange={(e) => e.target.files[0] && achicar(e.target.files[0], (foto) => set((x) => ({ ...x, foto })))} /></Campo>
-        <button>Guardar semana</button>
-      </form>
-      {[...regs].reverse().map((x, i) => (
-        <article key={i}>
-          <b>{x.fecha}</b>
-          <p>{Object.entries(medidas).filter(([k]) => x[k]).map(([k, v]) => `${v}: ${x[k]}`).join(" · ")}</p>
-          {x.foto && <img src={x.foto} alt={"Progreso " + x.fecha} />}
-        </article>
-      ))}
-    </>
-  );
-}
-
-const inicio = () => {
-  let t = load("inicio");
-  if (!t) { t = Date.now(); save("inicio", t); }
-  return t;
-};
-const leerCuenta = (u) => load("cuenta:" + u) ?? { alta: inicio(), registros: [] };
-
-export default function App() {
-  const [user, setUser] = useState(() => load("sesion") ?? "invitado");
-  const [cta, setCta] = useState(() => leerCuenta(user));
-  const [tab, setTab] = useState("Rutina");
-  const [registro, setRegistro] = useState(false);
-  const entrar = (u) => { save("sesion", u); setUser(u); setCta(leerCuenta(u)); setRegistro(false); };
-  const salir = () => { localStorage.removeItem("sesion"); setUser("invitado"); setCta(leerCuenta("invitado")); setTab("Rutina"); };
-  const guardar = (cambio) => { const n = { ...cta, ...cambio }; if (!save("cuenta:" + user, n)) return false; setCta(n); return true; };
-
-  const invitado = user === "invitado", ilimitado = user === ADMIN.u;
-  const resta = Math.ceil((cta.alta + 7 * DIA - Date.now()) / DIA);
-  const vencido = !ilimitado && resta <= 0 && !(cta.pagoHasta > Date.now());
-
-  if (registro || (invitado && vencido)) return <main><Login onIn={entrar} onVolver={vencido ? null : () => setRegistro(false)} /></main>;
-  if (vencido) return (
-    <main>
-      <h2>Elige tu plan</h2>
-      <p>Terminó tu semana gratis. Todos los planes incluyen rutinas, progreso y alimentación.</p>
-      {MEMBRESIAS.map((m) => (
-        <article key={m.id}>
-          <b>{m.nombre}</b>
-          <p>${m.precio.toLocaleString("es-CO")} COP · {m.dias} días</p>
-          <button onClick={() => guardar({ membresia: m.id, pagoHasta: Date.now() + m.dias * DIA })}>Elegir</button>
-        </article>
-      ))}
-      <button onClick={salir}>Salir</button>
-    </main>
-  );
-  if (!cta.perfil) return <main><Datos onOk={(perfil) => guardar({ perfil })} /></main>;
-
-  const p = cta.perfil, n = nutricion(p);
-  return (
-    <main>
-      {!ilimitado && resta > 0 && <small>Prueba gratis: {resta} día(s)</small>}
-      {ilimitado && <small>Acceso ilimitado</small>}
-      {tab === "Rutina" && <>
-        <h2>{PLANES[p.plan][0]} · {METAS[p.meta]}</h2>
-        {(p.disc !== "no" || +p.edad < 18 || +p.edad >= 60) && <p className="aviso">Antes de empezar, consulta con un médico o fisioterapeuta. Esta rutina es una guía general y se debe ajustar a tu caso.</p>}
-        {rutina(p).map((d) => <article key={d.dia}><b>{d.dia}</b><ul>{d.ej.map((e) => <li key={e}>{e} — {d.series}</li>)}</ul><p>{d.cardio}</p></article>)}
-      </>}
-      {tab === "Progreso" && <Progreso regs={cta.registros} onAdd={(r) => guardar({ registros: [...cta.registros, r], perfil: { ...p, peso: r.peso } })} />}
-      {tab === "Comida" && <>
-        <h2>Alimentación</h2>
-        <p>Estimado: <b>{n.kcal} kcal</b> y <b>{n.prot} g de proteína</b> al día (IMC {n.imc}).</p>
-        {COMIDAS.map(([t, d]) => <article key={t}><b>{t}</b><p>{d}</p></article>)}
-        <p className="aviso">Orientación general. Con enfermedades, embarazo o alergias, consulta a un nutricionista.</p>
-        <h2>Suplementos (precio-calidad)</h2>
-        {+p.edad < 18 ? <p>Para menores de 18 no recomendamos suplementos sin indicación médica.</p> : <>
-          {SUPLEMENTOS.map(([t, d]) => <article key={t}><b>{t}</b><p>{d}</p></article>)}
-          <p className="aviso">Busca registro INVIMA y consulta antes si tienes enfermedad renal o hepática o tomas medicamentos.</p>
-        </>}
-      </>}
-      {tab === "Perfil" && <><Datos inicial={p} onOk={(perfil) => { guardar({ perfil }); setTab("Rutina"); }} />{invitado ? <button onClick={() => setRegistro(true)}>Crear cuenta o entrar</button> : <button onClick={salir}>Cerrar sesión</button>}</>}
-      <nav>{["Rutina", "Progreso", "Comida", "Perfil"].map((t) => <button key={t} aria-current={t === tab} onClick={() => setTab(t)}>{t}</button>)}</nav>
-    </main>
-  );
-}
+const splits={3:[["Lunes",["Pecho","Espalda","Hombros","Brazos","Core"]],["Miércoles",["Piernas","Glúteos","Core"]],["Viernes",["Pecho","Espalda","Piernas","Hombros"]]],4:[["Lunes",["Pecho","Hombros","Brazos"]],["Martes",["Piernas","Glúteos","Core"]],["Jueves",["Espalda","Brazos","Core"]],["Viernes",["Pecho","Espalda","Hombros"]]],5:[["Lunes",["Pecho","Hombros","Brazos"]],["Martes",["Espalda","Brazos"]],["Miércoles",["Piernas","Glúteos","Core"]],["Viernes",["Pecho","Espalda","Hombros"]],["Sábado",["Piernas","Glúteos","Core"]]]};
+const guestProfile={goal:"recomp",place:"body",level:"intermediate",days:"4",age:"",sex:"h",weight:"",height:"",waist:"",activity:"moderate",limitations:"no",session:"45"};
+function routine(p){const split=splits[Number(p?.days)]||splits[4];return split.map(([day,groups])=>({day,items:groups.map(g=>{let pool=exercises.filter(x=>x[2]===g||(g==="Brazos"&&x[0]==="tri"));if(p?.place==="gym"&&pool.length>1)return pool[0];if(p?.place==="body"||p?.place==="park")pool=pool.filter(x=>["Peso corporal","Mochila","Mochila con carga","Mochila o mancuernas","Botellas o mancuernas","Exterior o caminadora"].includes(x[3]));return pool[0]||exercises.find(x=>x[2]===g)||exercises[0]}).filter(Boolean)}))}
+function calories(p){if(!p?.weight||!p?.height||!p?.age)return null;const kg=+p.weight,cm=+p.height,a=+p.age,b=10*kg+6.25*cm-5*a+(p.sex==="h"?5:-161),factor=p.activity==="high"?1.7:p.activity==="low"?1.35:1.5,base=b*factor;return {kcal:Math.round((base+(p.goal==="fat"?-300:p.goal==="muscle"?150:p.goal==="recomp"?-100:0))/50)*50,protein:Math.round(kg*1.6),bmi:(kg/(cm/100)**2).toFixed(1)}}
+function Brand(){return <div className="brand"><div className="brand-symbol">R<span>90</span></div><div><b>REPO90</b><small>ENTRENA · REGISTRA · EVOLUCIONA</small></div></div>}
+function Btn({children,kind="primary",...props}){return <button className={"btn "+kind} {...props}>{children}</button>}
+function Auth({done,back}){const [mode,setMode]=useState("register"),[f,setF]=useState({name:"",email:"",pass:"",confirm:""});const change=(k,v)=>setF(o=>({...o,[k]:v}));async function submit(e){e.preventDefault();const email=f.email.trim().toLowerCase(),h=await digest(email+":"+f.pass),old=read("cuenta:"+email,null);if(mode==="register"&&f.pass!==f.confirm)return alert("Las contraseñas no coinciden.");if(mode==="register"&&old)return alert("Este correo ya está registrado.");if(mode==="login"&&email===ADMIN&&h!==ADMIN_HASH)return alert("Datos incorrectos.");if(mode==="login"&&email!==ADMIN&&(!old||old.hash!==h))return alert("Datos incorrectos.");if(mode==="register"){write("cuenta:"+email,{name:f.name,email,hash:h,profile:null,plan:null,planUntil:0,completed:{},measurements:[],createdAt:Date.now()});done(email,true)}else done(email,false)}return <div className="auth-page"><header><Brand/><button className="plain" onClick={back}>← Explorar ejercicios</button></header><section className="auth-card"><span className="eyebrow">TU CAMBIO EMPIEZA AQUÍ</span><h1>{mode==="register"?"Crea tu cuenta":"Bienvenido de nuevo"}</h1><p>Guarda tus rutinas, medidas y evolución en un solo lugar.</p><div className="switch"><button className={mode==="register"?"on":""} onClick={()=>setMode("register")}>Registrarme</button><button className={mode==="login"?"on":""} onClick={()=>setMode("login")}>Iniciar sesión</button></div><form onSubmit={submit}>{mode==="register"&&<label>Nombre completo<input required value={f.name} onChange={e=>change("name",e.target.value)} placeholder="Tu nombre"/></label>}<label>Correo electrónico<input type="email" required value={f.email} onChange={e=>change("email",e.target.value)} placeholder="correo@ejemplo.com"/></label><label>Contraseña<input type="password" required minLength="8" value={f.pass} onChange={e=>change("pass",e.target.value)} placeholder="Mínimo 8 caracteres"/></label>{mode==="register"&&<label>Confirmar contraseña<input type="password" required value={f.confirm} onChange={e=>change("confirm",e.target.value)}/></label>}<Btn>{mode==="register"?"Crear cuenta y continuar":"Ingresar"}</Btn></form><small>Los datos de esta versión se almacenan localmente en el dispositivo.</small></section></div>}
+function Onboarding({initial,saveProfile}){const [step,setStep]=useState(0),[p,setP]=useState({...guestProfile,...initial});const set=(k,v)=>setP(o=>({...o,[k]:v}));return <div className="onboard"><Brand/><span className="eyebrow">CONFIGURACIÓN PERSONAL</span><h1>Vamos a conocerte.</h1><p>Estos datos nos permiten adaptar tu plan y establecer tu punto de partida.</p><div className="steps"><b className={step===0?"active":""}>01 <small>Datos</small></b><i/><b className={step===1?"active":""}>02 <small>Objetivo</small></b><i/><b className={step===2?"active":""}>03 <small>Rutina</small></b></div><form className="panel" onSubmit={e=>{e.preventDefault();step<2?setStep(step+1):saveProfile(p)}}>{step===0&&<><span className="eyebrow">01 · PUNTO DE PARTIDA</span><h2>Datos físicos iniciales</h2><div className="fields"><label>Edad<input required type="number" min="16" max="90" value={p.age} onChange={e=>set("age",e.target.value)} placeholder="Años"/></label><label>Sexo para estimación<select value={p.sex} onChange={e=>set("sex",e.target.value)}><option value="h">Hombre</option><option value="m">Mujer</option></select></label><label>Peso actual (kg)<input required type="number" min="30" max="300" step=".1" value={p.weight} onChange={e=>set("weight",e.target.value)} placeholder="Ej. 82.5"/></label><label>Estatura (cm)<input required type="number" min="120" max="230" value={p.height} onChange={e=>set("height",e.target.value)} placeholder="Ej. 170"/></label><label>Cintura (cm)<input type="number" min="30" max="200" step=".1" value={p.waist} onChange={e=>set("waist",e.target.value)} placeholder="Opcional"/></label><label>Actividad diaria<select value={p.activity} onChange={e=>set("activity",e.target.value)}><option value="low">Baja / sentado</option><option value="moderate">Moderada</option><option value="high">Alta / activo</option></select></label></div></>}{step===1&&<><span className="eyebrow">02 · OBJETIVO</span><h2>¿Qué quieres conseguir?</h2><div className="choices">{Object.entries({recomp:"Recomposición corporal",fat:"Perder grasa",muscle:"Ganar músculo",health:"Salud y condición"}).map(([k,v])=><button type="button" className={p.goal===k?"chosen":""} onClick={()=>set("goal",k)} key={k}><b>{v}</b><small>{k==="recomp"?"Reducir grasa y conservar músculo":k==="fat"?"Mejorar composición corporal":k==="muscle"?"Priorizar fuerza y masa muscular":"Crear hábitos sostenibles"}</small></button>)}</div></>}{step===2&&<><span className="eyebrow">03 · TU ENTRENAMIENTO</span><h2>Adaptemos tus sesiones</h2><div className="fields"><label>Lugar de entrenamiento<select value={p.place} onChange={e=>set("place",e.target.value)}>{Object.entries(places).map(([k,v])=><option value={k} key={k}>{v}</option>)}</select></label><label>Nivel<select value={p.level} onChange={e=>set("level",e.target.value)}>{Object.entries(levels).map(([k,v])=><option value={k} key={k}>{v}</option>)}</select></label><label>Días por semana<select value={p.days} onChange={e=>set("days",e.target.value)}><option value="3">3 días</option><option value="4">4 días</option><option value="5">5 días</option></select></label><label>Tiempo por sesión<select value={p.session} onChange={e=>set("session",e.target.value)}><option value="30">30 min</option><option value="45">45 min</option><option value="60">60 min</option><option value="75">75+ min</option></select></label><label>Limitaciones o molestias<select value={p.limitations} onChange={e=>set("limitations",e.target.value)}><option value="no">Ninguna</option><option value="back">Espalda</option><option value="knee">Rodilla</option><option value="shoulder">Hombro</option><option value="other">Otra</option></select></label></div><p className="notice">Si tienes dolor o una lesión, consulta a un profesional antes de iniciar. Esta rutina es orientativa.</p></>}<div className="form-actions">{step>0&&<Btn type="button" kind="outline" onClick={()=>setStep(step-1)}>Atrás</Btn>}<Btn>{step===2?"Guardar perfil y crear mi plan":"Continuar"}</Btn></div></form></div>}
+function Visual({group}){return <div className={"visual "+group.toLowerCase()}><span>✣</span><small>{group}</small></div>}
+function Detail({x,close}){if(!x)return null;return <div className="overlay" onClick={close}><section className="detail" onClick={e=>e.stopPropagation()}><button className="close" onClick={close}>×</button><Visual group={x[2]}/><span className="eyebrow">{x[2]} · TÉCNICA</span><h2>{x[1]}</h2><p>{x[7]}</p><div className="exercise-data"><b>{x[4]}<small>Series</small></b><b>{x[5]}<small>Repeticiones</small></b><b>{x[6]}<small>Descanso</small></b></div><h3>Cómo hacerlo</h3><ol>{x[8].map((s,i)=><li key={i}>{s}</li>)}</ol><div className="tip"><b>Consejo</b><p>{x[9]}</p></div><div className="tip warning"><b>Evita estos errores</b><p>{x[10]}</p></div><Btn onClick={close}>Entendido</Btn></section></div>}
+function ExerciseCard({x,open,done,toggle}){return <article className="exercise"><button className="exercise-main" onClick={open}><Visual group={x[2]}/><div><span className="eyebrow">{x[2]} · {x[3]}</span><h3>{x[1]}</h3><p>{x[4]} series · {x[5]} reps · {x[6]}</p></div><b>›</b></button><button className={"mark "+(done?"marked":"")} onClick={toggle}>{done?"✓ Completado":"+ Marcar como hecho"}</button></article>}
+function Training({account,update}){const p=account.profile||guestProfile,week=useMemo(()=>routine(p),[p]),[day,setDay]=useState(0),[library,setLibrary]=useState(false),[filter,setFilter]=useState("Todos"),[selected,setSelected]=useState(null);const today=new Date().toISOString().slice(0,10),completed=account.completed||{};const toggle=id=>update({...account,completed:{...completed,[today+":"+id]:!completed[today+":"+id]}});const filters=["Todos",...new Set(exercises.map(x=>x[2]))],items=exercises.filter(x=>filter==="Todos"||x[2]===filter);return <section className="page"><span className="eyebrow">ENTRENA CON INTENCIÓN</span><h1>Entrenamiento</h1><p>Rutinas guiadas, técnica y biblioteca de ejercicios.</p><div className="switch"><button className={!library?"on":""} onClick={()=>setLibrary(false)}>Mi rutina</button><button className={library?"on":""} onClick={()=>setLibrary(true)}>Biblioteca ({exercises.length})</button></div>{!library?<><div className="days">{week.map((d,i)=><button className={day===i?"active":""} onClick={()=>setDay(i)} key={d.day}><small>DÍA {i+1}</small><b>{d.day.slice(0,3)}</b></button>)}</div><div className="session"><span className="eyebrow">SESIÓN {day+1}</span><h2>{week[day].day} · {week[day].items.map(x=>x[2]).filter((v,i,a)=>a.indexOf(v)===i).join(" + ")}</h2><p>{week[day].items.length} ejercicios · {p.session||45} minutos aprox.</p></div>{week[day].items.map(x=><ExerciseCard key={x[0]} x={x} open={()=>setSelected(x)} done={!!completed[today+":"+x[0]]} toggle={()=>toggle(x[0])}/>)}</>:<><div className="filters">{filters.map(x=><button className={filter===x?"active":""} onClick={()=>setFilter(x)} key={x}>{x}</button>)}</div>{items.map(x=><ExerciseCard key={x[0]} x={x} open={()=>setSelected(x)} done={!!completed[today+":"+x[0]]} toggle={()=>toggle(x[0])}/>)}</>}<Detail x={selected} close={()=>setSelected(null)}/></section>}
+function Progress({account,update}){const [show,setShow]=useState(false),[v,setV]=useState({weight:account.profile?.weight||"",waist:account.profile?.waist||"",chest:"",hip:"",arm:"",thigh:"",note:""}),rows=[["Peso","weight","kg"],["Cintura","waist","cm"],["Pecho","chest","cm"],["Cadera","hip","cm"],["Brazo","arm","cm"],["Muslo","thigh","cm"]],list=account.measurements||[],last=list[list.length-1];function save(e){e.preventDefault();const item={...v,id:Date.now(),date:new Date().toISOString()};update({...account,measurements:[...list,item],profile:{...account.profile,weight:v.weight||account.profile.weight,waist:v.waist||account.profile.waist}});setShow(false)}return <section className="page"><span className="eyebrow">TU EVOLUCIÓN, CON DATOS</span><h1>Mi progreso</h1><p>Registra tus medidas semanalmente y compara tendencias.</p><div className="progress-hero"><div><small>REGISTROS GUARDADOS</small><b>{list.length}</b><span>check-ins</span></div><div><small>ÚLTIMO PESO</small><b>{last?.weight||account.profile?.weight||"—"}<small> kg</small></b><span>{last?new Date(last.date).toLocaleDateString("es-CO"):"Punto de partida"}</span></div></div><div className="heading"><h2>Medidas corporales</h2><button className="link" onClick={()=>setShow(!show)}>{show?"Cerrar":"＋ Nuevo registro"}</button></div>{show&&<form className="panel" onSubmit={save}><h3>Check-in semanal</h3><div className="fields">{rows.map(([name,k,u])=><label key={k}>{name} ({u})<input type="number" min="1" step=".1" required={k==="weight"} value={v[k]} onChange={e=>setV(o=>({...o,[k]:e.target.value}))}/></label>)}</div><label>Notas: energía, fuerza, sueño, adherencia<textarea value={v.note} onChange={e=>setV(o=>({...o,note:e.target.value}))} placeholder="¿Cómo te sentiste esta semana?"/></label><Btn>Guardar registro</Btn></form>}<div className="measure-grid">{rows.map(([name,k,u])=><div key={k}><small>{name.toUpperCase()}</small><b>{last?.[k]||account.profile?.[k]||"—"} {last?.[k]||account.profile?.[k]?u:""}</b></div>)}</div><div className="heading"><h2>Historial</h2><span>{list.length} registros</span></div>{list.length?list.slice().reverse().map(x=><article className="history" key={x.id}><b>{new Date(x.date).toLocaleDateString("es-CO",{day:"numeric",month:"short",year:"numeric"})}</b><span>{x.weight||"—"} kg · {x.waist||"—"} cm cintura</span><small>{x.note}</small></article>):<div className="empty"><b>Tu evolución empieza aquí</b><p>Guarda el primer registro para crear tu historial.</p><Btn onClick={()=>setShow(true)}>Registrar medidas</Btn></div>}</section>}
+function Profile({account,auth,edit,logout}){const p=account.profile||guestProfile,n=calories(p);return <section className="page"><span className="eyebrow">TU CUENTA</span><h1>Perfil</h1><div className="user-card"><div className="avatar">{(account.name||"R").slice(0,1).toUpperCase()}</div><div><h2>{account.name||"Explorador Repo90"}</h2><p>{account.email||"Explora sin registrarte"}</p><span className="tag">{account.email===ADMIN?"ADMINISTRADOR · ILIMITADO":account.plan||"MODO INVITADO"}</span></div></div>{!auth?<div className="callout"><b>Conserva tu evolución</b><p>Regístrate para guardar rutinas, medidas y estadísticas.</p><Btn onClick={auth}>Crear cuenta / Ingresar</Btn></div>:<><div className="heading"><h2>Datos de entrenamiento</h2><button className="link" onClick={()=>edit(p)}>Editar</button></div><div className="profile-grid">{[["Objetivo",goals[p.goal]],["Peso inicial",p.weight+" kg"],["Estatura",p.height+" cm"],["Experiencia",levels[p.level]],["Lugar",places[p.place]],["Frecuencia",p.days+" días/semana"]].map(([k,v])=><div key={k}><small>{k}</small><b>{v||"—"}</b></div>)}</div><div className="nutrition"><span className="eyebrow">REFERENCIA NUTRICIONAL</span>{n?<><b>{n.kcal.toLocaleString("es-CO")} kcal/día</b><p>Proteína orientativa: {n.protein} g/día · IMC {n.bmi}</p></>:<p>Completa tu perfil para ver estimaciones.</p>}<small>Estimaciones generales; no sustituyen la orientación de un profesional.</small></div>{account.email===ADMIN&&<div className="callout"><b>Acceso ilimitado de administrador</b><p>Sin cobros ni vencimiento.</p></div>}<Btn kind="outline" onClick={logout}>Cerrar sesión</Btn></>}</section>}
+function App(){const [user,setUser]=useState(()=>read("sesion","invitado")),[account,setAccount]=useState(()=>user==="invitado"?{name:"Explorador",email:"",profile:null,completed:{},measurements:[]}:read("cuenta:"+user,{name:"",email:user,profile:null,completed:{},measurements:[]})),[tab,setTab]=useState("Inicio"),[auth,setAuth]=useState(false),[onboard,setOnboard]=useState(false),[edit,setEdit]=useState(false),[trialStart]=useState(()=>{let t=read("repo90-trial-start",0);if(!t){t=Date.now();write("repo90-trial-start",t)}return t});const guest=user==="invitado",admin=user===ADMIN,days=Math.max(0,Math.ceil((trialStart+7*DAY-Date.now())/DAY)),expired=guest&&days===0;function update(next){if(!guest)write("cuenta:"+user,next);setAccount(next)}function login(email,isNew){write("sesion",email);setUser(email);const a=read("cuenta:"+email,{name:"",email,profile:null,completed:{},measurements:[]});setAccount(a);setAuth(false);if(isNew||!a.profile){setOnboard(true);setEdit(false)}else setTab("Inicio")}function profileSaved(p){const measurements=account.measurements?.length?account.measurements:[{id:Date.now(),date:new Date().toISOString(),weight:p.weight,waist:p.waist,note:"Medidas iniciales"}];update({...account,profile:p,measurements});setOnboard(false);setEdit(false);setTab("Inicio")}function logout(){localStorage.removeItem("sesion");setUser("invitado");setAccount({name:"Explorador",email:"",profile:null,completed:{},measurements:[]});setTab("Inicio")}if(auth||expired)return <Auth done={login} back={()=>setAuth(false)}/>;if(onboard)return <Onboarding initial={edit?account.profile:null} saveProfile={profileSaved}/>;if(!guest&&!admin&&!account.planUntil)return <div className="plans"><Brand/><span className="eyebrow">ELIGE TU PLAN</span><h1>Tu constancia merece un plan.</h1><p>Selecciona una duración. Esta versión de demostración no procesa pagos.</p><div className="plan-grid">{plans.map(x=><article key={x[0]}><span className="tag">{x[0]==="trimestral"?"MÁS ELEGIDO":"REPO90"}</span><h2>{x[1]}</h2><b>{x[2]}</b><small>COP · {x[3]}</small><Btn onClick={()=>{update({...account,plan:x[1],planUntil:Date.now()+({mensual:30,trimestral:90,semestral:180,anual:365}[x[0]]*DAY)});setTab("Inicio")}}>Elegir plan</Btn></article>)}</div><small>La selección es demostrativa; no se realiza ningún cobro.</small></div>;return <div className="app"><header className="top"><Brand/><div><span className="tag">{guest?"MODO EXPLORACIÓN":admin?"ADMIN · ILIMITADO":"MI CUENTA"}</span><button className="avatar" onClick={()=>setTab("Perfil")}>{(account.name||"R")[0].toUpperCase()}</button></div></header>{guest&&<div className="trial"><div><b>Prueba gratuita activa</b><small>{days} día(s) para explorar ejercicios</small></div><Btn onClick={()=>setAuth(true)}>Crear cuenta</Btn></div>}{tab==="Inicio"&&<><div className="welcome"><span className="eyebrow">TU ESPACIO DE ENTRENAMIENTO</span><h1>Hola, {(account.name||"atleta").split(" ")[0]} <em>✦</em></h1><p>Hoy es un buen día para avanzar.</p></div><section className="hero"><span className="eyebrow">TU META · 90 DÍAS</span><h2>{goals[account.profile?.goal||"recomp"]}</h2><p>La constancia vence a la intensidad sin dirección.</p><Btn onClick={()=>setTab("Entrenar")}>Comenzar entrenamiento →</Btn><div className="hero-number">90</div></section><div className="heading"><div><span className="eyebrow">PLAN DE HOY</span><h2>Tu rutina</h2></div><button className="link" onClick={()=>setTab("Entrenar")}>Ver semana →</button></div><div className="today">{routine(account.profile||guestProfile)[0].items.slice(0,3).map(x=><span key={x[0]}>{x[1]}</span>)}<Btn onClick={()=>setTab("Entrenar")}>Ver ejercicios</Btn></div><div className="feature-grid"><button onClick={()=>setTab("Entrenar")}><b>✣</b><strong>Biblioteca</strong><small>Aprende cada movimiento</small></button><button onClick={()=>setTab("Progreso")}><b>↗</b><strong>Mi progreso</strong><small>Registra tus medidas</small></button></div></>}{tab==="Entrenar"&&<Training account={account} update={update}/ >}{tab==="Progreso"&&<Progress account={account} update={update}/ >}{tab==="Perfil"&&<Profile account={account} auth={()=>guest?setAuth(true):null} edit={p=>{setEdit(true);setOnboard(true)}} logout={logout}/>}<nav className="nav">{[["Inicio","⌂"],["Entrenar","▣"],["Progreso","↗"],["Perfil","◉"]].map(([x,i])=><button className={tab===x?"active":""} onClick={()=>setTab(x)} key={x}><b>{i}</b><small>{x}</small></button>)}</nav></div>}
+export default App;
